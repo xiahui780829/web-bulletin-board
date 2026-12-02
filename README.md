@@ -50,3 +50,179 @@ python3.11 app.py
 
 - Python 3.11+
 - Flask 3.x、Werkzeug（皆已預裝）
+
+---
+
+## 部署到 Cloudflare Workers
+
+Cloudflare 的 **Python Workers** 已正式支援 Flask（透過 WSGI 配接器），可以把這個留言板跑在全球邊緣節點。但 Workers 的執行環境與本機不同，**不能把上面的 `app.py` 原封不動部署**，需要兩個關鍵改造：
+
+| 本機版 | Workers 版 | 原因 |
+| --- | --- | --- |
+| `sqlite3` + `guestbook.db` 檔案 | **D1 資料庫**（Cloudflare 的 serverless SQLite） | Workers 只有暫態記憶體檔案系統，isolate 重建資料就消失，且檔案不跨實例共享 |
+| `render_template()` / `send_from_directory()` 讀templates | **Workers Static Assets** 提供前端 | 同上，模板與靜態檔要交給 Static Assets 處理 |
+| `session`（Flask signed cookie） | 可沿用，但 `SECRET_KEY` 改用 Workers Secret | signed cookie 存在瀏覽器，不需伺服器狀態，可直接用 |
+
+> 以下步驟改自 [Cloudflare 官方 Flask 文件](https://developers.cloudflare.com/workers/languages/python/packages/flask/) 與 [D1 + Python Workers 範例](https://developers.cloudflare.com/d1/examples/query-d1-from-python-workers/)。官方另有一個可直接參考的 [`flask-todo` 完整範例](https://github.com/cloudflare/python-workers-examples/tree/main/flask-todo)，展示了 Flask + D1 + `run_sync` 的完整寫法，建議先跑通它再移植本專案。
+
+### 1. 安裝工具
+
+需要 [uv](https://docs.astral.sh/uv/) 與 Node.js，然後用 Cloudflare 帳號登入：
+
+```bash
+npx wrangler login
+```
+
+### 2. 建立 D1 資料庫
+
+```bash
+npx wrangler d1 create guestbook-db
+```
+
+指令會輸出一個 `database_id`，下一步會用到。接著建立資料表（把專案根目錄的 `schema.sql` 內容拿來執行）：
+
+```bash
+npx wrangler d1 execute guestbook-db --remote --file=./schema.sql
+```
+
+> `schema.sql` 就是本機 `init_db()` 裡的兩段 `CREATE TABLE`，加上 `is_anonymous` 欄位。管理員帳號可在本機產生 `password_hash` 後用 `INSERT` 寫入，或用下方的初始化邏輯。
+
+### 3. 加入 Workers 設定檔
+
+在專案根目錄新增 `wrangler.jsonc`（`database_id` 換成你自己的）：
+
+```jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "heartvoice-guestbook",
+  "main": "src/worker.py",
+  // 設為部署當天的日期
+  "compatibility_date": "2026-12-02",
+  "compatibility_flags": ["python_workers"],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guestbook-db",
+      "database_id": "YOUR_DATABASE_ID"
+    }
+  ],
+
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  }
+}
+```
+
+### 4. 宣告依賴
+
+新增 `pyproject.toml`：
+
+```toml
+[project]
+name = "guestbook-worker"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = [
+    "flask",
+    "werkzeug",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
+```
+
+### 5. 改造進入點
+
+新增 `src/worker.py`。核心是把原本的 `sqlite3` 呼叫換成 D1 binding，並用 `run_sync` 把非同步的 D1 操作橋接回 Flask 的同步 handler：
+
+```python
+from flask import Flask, jsonify, request, session
+from pyodide.ffi import run_sync
+from workers import wsgi
+
+app = Flask(__name__)
+# SECRET_KEY 由 Workers Secret 提供，不要用寫死的值
+app.secret_key = __import__("os").environ["SECRET_KEY"]
+
+def db():
+    return request.environ["workers.env"].DB
+
+def all_rows(sql, params=()):
+    stmt = db().prepare(sql)
+    if params:
+        stmt = stmt.bind(*params)
+    return run_sync(stmt.all()).results
+
+def one_row(sql, params=()):
+    stmt = db().prepare(sql)
+    if params:
+        stmt = stmt.bind(*params)
+    return run_sync(stmt.first())
+
+def run(sql, params=()):
+    stmt = db().prepare(sql)
+    if params:
+        stmt = stmt.bind(*params)
+    return run_sync(stmt.run())
+
+@app.get("/api/messages")
+def list_messages():
+    rows = all_rows(
+        """SELECT m.id, m.title, m.content, m.created_at, m.updated_at,
+                  u.id AS user_id, u.username, m.is_anonymous
+           FROM messages m JOIN users u ON m.user_id = u.id
+           ORDER BY m.created_at DESC"""
+    )
+    # 匿名與權限過濾的邏輯與本機版相同，可直接沿用
+    ...
+    return jsonify(result)
+
+# 其餘註冊 / 登入 / 留言 / 後台 API 比照上面的方式改寫：
+#   db.execute(...).fetchall()       -> all_rows(...)
+#   db.execute(...).fetchone()       -> one_row(...)
+#   db.execute(...) + db.commit()    -> run(...)
+# D1 的 write 是立即生效的，不需要 commit()。
+
+@app.get("/")
+@app.get("/<path:path>")
+def frontend(path=""):
+    # 前端交給 Static Assets，API 路由優先由上面的 Flask 處理
+    from flask import Response
+    assets = request.environ["workers.env"].ASSETS
+    asset_response = run_sync(assets.fetch(f"https://assets.local/{path or 'index.html'}"))
+    body = run_sync(asset_response.bytes())
+    return Response(body, status=asset_response.status, headers=asset_response.headers)
+
+Default = wsgi.entrypoint(app)
+```
+
+> 注意：D1 不支援外鍵的 `ON DELETE CASCADE`，刪除用戶時要像本機版一樣手動 `DELETE FROM messages WHERE user_id = ?`。
+
+### 6. 放置前端靜態檔
+
+把 `templates/` 與 `static/` 的內容搬到 `public/`，並把 HTML 裡的模板語法（本專案沒有用到 Jinja 變數）直接當成靜態頁。API 路徑用相對路徑 `/api/...`，可無縫配合。
+
+### 7. 設定機密並部署
+
+```bash
+# SECRET_KEY 用 Workers Secret，不要進版本控制
+python3 -c "import secrets; print(secrets.token_hex(32))" | npx wrangler secret put SECRET_KEY
+
+uv run pywrangler dev     # 本機模擬 Workers 環境測試
+uv run pywrangler deploy  # 部署到 Cloudflare
+```
+
+部署完成後會得到 `https://<worker-name>.<subdomain>.workers.dev` 網址。
+
+### 限制提醒
+
+- **D1 寫入延遲**：D1 是單一寫入者架構，高併發寫入不適合；一般留言板流量沒問題。
+- **免費額度**：每天 10 萬次請求、單次請求 10 ms CPU 時間、128 MB 記憶體；後台的統計查詢資料量大時要注意 CPU 時間。
+- **首次冷啟動**：Python Workers 啟動約 1 秒，首次請求會較慢。
+- **管理員初始化**：Workers 上沒有 `if __name__ == "__main__"` 的啟動流程，請改用 `wrangler d1 execute` 手動插入管理員，或寫一個一次性初始化 endpoint 並用完即移除。
