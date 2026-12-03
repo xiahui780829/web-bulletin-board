@@ -201,6 +201,36 @@ def logout():
     return jsonify({"message": "已登出"})
 
 
+@app.route("/api/auth/change-password", methods=["POST"])
+@login_required
+def change_password():
+    data = request.get_json(silent=True) or {}
+    old_password = str(data.get("old_password", ""))
+    new_password = str(data.get("new_password", ""))
+    confirm_password = str(data.get("confirm_password", ""))
+
+    if not old_password:
+        return jsonify({"error": "請輸入目前密碼"}), 400
+    if new_password != confirm_password:
+        return jsonify({"error": "兩次輸入的新密碼不一致"}), 400
+    if len(new_password) < 6 or len(new_password) > 128:
+        return jsonify({"error": "新密碼長度需為 6–128 個字"}), 400
+
+    db = get_db()
+    user = db.execute(
+        "SELECT password_hash FROM users WHERE id = ?", (session["user_id"],)
+    ).fetchone()
+    if not user or not check_password_hash(user["password_hash"], old_password):
+        return jsonify({"error": "目前密碼不正確"}), 401
+
+    db.execute(
+        "UPDATE users SET password_hash = ? WHERE id = ?",
+        (generate_password_hash(new_password), session["user_id"]),
+    )
+    db.commit()
+    return jsonify({"message": "密碼已更新，請使用新密碼登入"})
+
+
 @app.route("/api/auth/me")
 def me():
     if "user_id" not in session:

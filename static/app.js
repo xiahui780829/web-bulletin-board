@@ -154,6 +154,38 @@ async function logout() {
   await loadMessages();
 }
 
+/* ---------- 修改密碼 ---------- */
+function openPasswordModal() {
+  if (!currentUser) { openAuth("login"); return; }
+  document.getElementById("passwordForm").reset();
+  document.getElementById("passwordModal").hidden = false;
+}
+function closePasswordModal() { document.getElementById("passwordModal").hidden = true; }
+
+async function submitChangePassword(e) {
+  e.preventDefault();
+  const form = e.target;
+  const btn = form.querySelector("button[type=submit]");
+  btn.disabled = true;
+  try {
+    await api("/api/auth/change-password", {
+      method: "POST",
+      body: JSON.stringify({
+        old_password: form.oldPassword.value,
+        new_password: form.newPassword.value,
+        confirm_password: form.confirmPassword.value,
+      }),
+    });
+    form.reset();
+    closePasswordModal();
+    showToast("密碼已更新，請使用新密碼登入", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 /* ---------- 留言 ---------- */
 async function loadMessages() {
   try {
@@ -301,9 +333,10 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("click", (e) => {
     if (e.target.id === "authModal") closeAuth();
     if (e.target.id === "editModal") closeEdit();
+    if (e.target.id === "passwordModal") closePasswordModal();
   });
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") { closeAuth(); closeEdit(); }
+    if (e.key === "Escape") { closeAuth(); closeEdit(); closePasswordModal(); }
   });
   loadMe();
   loadMessages();

@@ -24,6 +24,7 @@
             <span class="avatar avatar-sm" id="userAvatar">U</span>
             <span id="userName">用戶</span>
           </button>
+          <button class="btn btn-ghost btn-sm" onclick="openPasswordModal()">修改密碼</button>
           <button class="btn btn-ghost" onclick="logout()">登出</button>
         </div>
       </nav>
@@ -118,6 +119,30 @@
         </label>
         <button class="btn btn-primary btn-block" type="submit">註冊並登入</button>
       </form>
+    </div>
+  </div>
+
+  <!-- 修改密碼彈窗 -->
+  <div class="modal-overlay" id="passwordModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closePasswordModal()" aria-label="關閉">×</button>
+      <h2 class="modal-title">修改密碼</h2>
+      <form id="passwordForm" onsubmit="submitChangePassword(event)">
+        <label class="field">
+          <span>目前密碼</span>
+          <input class="input" type="password" name="oldPassword" autocomplete="current-password" placeholder="輸入目前密碼" required>
+        </label>
+        <label class="field">
+          <span>新密碼</span>
+          <input class="input" type="password" name="newPassword" autocomplete="new-password" placeholder="至少 6 個字" minlength="6" maxlength="128" required>
+        </label>
+        <label class="field">
+          <span>確認新密碼</span>
+          <input class="input" type="password" name="confirmPassword" autocomplete="new-password" placeholder="再次輸入新密碼" minlength="6" maxlength="128" required>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">更新密碼</button>
+      </form>
+      <p class="auth-hint">更新後請使用新密碼登入</p>
     </div>
   </div>
 
