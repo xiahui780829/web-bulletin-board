@@ -1,0 +1,128 @@
+# 部署到 Cloudflare Workers
+
+這個目錄是一个**可以直接上傳 / 部署**的 Cloudflare Python Workers 版本，已針對 Workers 環境改造完成：
+
+| 項目 | 本機版 | Workers 版 |
+| --- | --- | --- |
+| 資料庫 | SQLite 檔案 `guestbook.db` | D1（binding 名稱 `DB`） |
+| 頁面 | `render_template()` | Workers Static Assets（binding 名稱 `ASSETS`） |
+| 密碼雜湊 | Werkzeug scrypt | PBKDF2-HMAC-SHA256（scrypt 在 Pyodide 不可用） |
+| Session | Flask 簽章 Cookie | 同上，金鑰由 `SECRET_KEY` Secret 提供 |
+| 機密 | `.env` 檔案 | Workers Secrets |
+
+> Flask 的 session 存在客戶端 signed cookie，伺服器無狀態，因此在 Workers 上可正常使用，這點與先前的判斷不同。
+
+---
+
+## 你需要添加的綁定（重點）
+
+部署前請確認以下 **4 個綁定 / 設定**，其中前 3 個是必須的：
+
+| 類型 | 名稱 | 來源 | 是否必須 | 說明 |
+| --- | --- | --- | --- | --- |
+| D1 資料庫 | `DB` | `wrangler.jsonc` 的 `d1_databases` | ✅ 必須 | 存放用戶與留言；`binding` 必須是 `DB` |
+| Static Assets | `ASSETS` | `wrangler.jsonc` 的 `assets` | ✅ 必須 | 提供 HTML/CSS/JS；`binding` 必須是 `ASSETS` |
+| Secret | `SECRET_KEY` | `wrangler secret put SECRET_KEY` | ✅ 必須 | 簽章 session cookie |
+| Secret | `ADMIN_PASSWORD` | `wrangler secret put ADMIN_PASSWORD` | ✅ 必須 | 首次啟動建立管理員用 |
+| 環境變數 | `ADMIN_USERNAME` | `wrangler.jsonc` 的 `vars` | 選填 | 管理員帳號，預設 `admin` |
+
+> 在 Cloudflare 後台可以查看的路徑：**Workers & Pages → 你的 Worker → 設定 → 綁定**，會看到 D1 資料庫與 Static Assets；Secrets 則顯示在「環境變數」區塊（值不會明文顯示）。
+
+---
+
+## 部署步驟
+
+### 1. 安裝工具
+
+需要 [Node.js](https://nodejs.org/) 與 [uv](https://docs.astral.sh/uv/)：
+
+```bash
+npx wrangler login
+```
+
+### 2. 建立 D1 資料庫
+
+```bash
+npx wrangler d1 create guestbook-db
+```
+
+輸出會有一段 `d1_databases` 設定，把裡面的 `database_id` 複製到本目錄 `wrangler.jsonc` 中，取代 `REPLACE_WITH_YOUR_D1_DATABASE_ID`。
+
+資料表會由程式在首次請求時自動建立。若想事先初始化：
+
+```bash
+npx wrangler d1 execute guestbook-db --remote --file=schema.sql
+```
+
+### 3. 產生一組 Session 金鑰
+
+```bash
+python3.11 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+### 4. 設定 Secrets（兩條都要執行）
+
+```bash
+npx wrangler secret put SECRET_KEY
+# 貼上上一步產生的 64 位十六進位字串
+
+npx wrangler secret put ADMIN_PASSWORD
+# 輸入管理員密碼（建議 16 字以上）
+```
+
+### 5. 部署
+
+```bash
+uv run pywrangler deploy
+```
+
+首次執行會自動安裝 Python 依賴。部署完成後會顯示網址，例如：
+
+```
+https://heartvoice-guestbook.YOUR_SUBDOMAIN.workers.dev
+```
+
+---
+
+## 本機開發（選填）
+
+```bash
+# 建立本機 D1
+uv run pywrangler d1 execute guestbook-db --local --file=schema.sql
+
+# 啟動（本機需要設定 Secret）
+uv run pywrangler dev
+```
+
+---
+
+## 注意事項
+
+1. **不要在 `wrangler.jsonc` 裡寫密碼**。`SECRET_KEY` 與 `ADMIN_PASSWORD` 只能用 `wrangler secret put` 設定。
+2. **修改 `ADMIN_PASSWORD` Secret 不會自動改資料庫裡的密碼**。管理員請登入後用前台的「修改密碼」功能变更；若資料庫是全新的，則會用 Secret 的值建立管理員。
+3. **D1 免費方案**每日有 100,000 次讀取 / 50,000 次寫入額度，個人留言板一般夠用。
+4. **冷啟動**：長時間沒有請求後，第一次請求會稍慢（需載入 Python 執行環境）。
+5. **換 SECRET_KEY 會讓所有人的登入狀態失效**，需重新登入，這是正常現象。
+6. **域名**：可用 `wrangler deploy --domain` 或到後台綁定自己的網域。
+
+---
+
+## 檔案結構
+
+```
+cloudflare/
+├── wrangler.jsonc        # Worker 設定（D1、Assets、vars）
+├── pyproject.toml        # Python 依賴
+├── schema.sql            # D1 資料表結構（選用）
+├── README.md             # 本說明
+├── src/
+│   └── worker.py         # Flask 應用進入點（D1 + Assets + 密碼 + Session）
+└── public/               # Static Assets 目錄
+    ├── index.html
+    ├── admin.html
+    └── static/
+        ├── style.css
+        ├── app.js
+        ├── admin.js
+        └── favicon.svg
+```

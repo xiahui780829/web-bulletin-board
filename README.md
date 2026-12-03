@@ -58,6 +58,8 @@ python3.11 app.py
 
 ## 部署到 Cloudflare Workers
 
+> **想直接部署？** 本專案已附上改造完成的部署包：見 [`cloudflare/`](cloudflare/README.md)。該目錄包含所需的 `wrangler.jsonc`、`pyproject.toml`、`worker.py`、D1 `schema.sql` 與靜態資源，只要建立 D1、填入 `database_id`、設好 4 個綁定 / Secret 即可部署。以下為原理說明。
+
 Cloudflare 的 **Python Workers** 已正式支援 Flask（透過 WSGI 配接器），可以把這個留言板跑在全球邊緣節點。但 Workers 的執行環境與本機不同，**不能把上面的 `app.py` 原封不動部署**，需要兩個關鍵改造：
 
 | 本機版 | Workers 版 | 原因 |
@@ -65,6 +67,7 @@ Cloudflare 的 **Python Workers** 已正式支援 Flask（透過 WSGI 配接器�
 | `sqlite3` + `guestbook.db` 檔案 | **D1 資料庫**（Cloudflare 的 serverless SQLite） | Workers 只有暫態記憶體檔案系統，isolate 重建資料就消失，且檔案不跨實例共享 |
 | `render_template()` / `send_from_directory()` 讀templates | **Workers Static Assets** 提供前端 | 同上，模板與靜態檔要交給 Static Assets 處理 |
 | `session`（Flask signed cookie） | 可沿用，但 `SECRET_KEY` 改用 Workers Secret | signed cookie 存在瀏覽器，不需伺服器狀態，可直接用 |
+| `generate_password_hash`（Werkzeug 預設 scrypt） | 改用 **PBKDF2-HMAC-SHA256** | Pyodide 的 `hashlib` 不支援依賴 OpenSSL 的演算法（含 scrypt），需改用純 Python 可運作的 PBKDF2 |
 
 > 以下步驟改自 [Cloudflare 官方 Flask 文件](https://developers.cloudflare.com/workers/languages/python/packages/flask/) 與 [D1 + Python Workers 範例](https://developers.cloudflare.com/d1/examples/query-d1-from-python-workers/)。官方另有一個可直接參考的 [`flask-todo` 完整範例](https://github.com/cloudflare/python-workers-examples/tree/main/flask-todo)，展示了 Flask + D1 + `run_sync` 的完整寫法，建議先跑通它再移植本專案。
 

@@ -1,0 +1,35 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "heartvoice-guestbook",
+  "main": "src/worker.py",
+  // 設為你的部署日期（YYYY-MM-DD）
+  "compatibility_date": "2026-12-04",
+  // Python Workers 必須啟用
+  "compatibility_flags": ["python_workers"],
+
+  // 靜態檔案：index.html / admin.html / static/*
+  // run_worker_first 讓 API 路由優先，其餘路徑才由靜態資源處理
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  // D1 資料庫：把 database_id 換成你建立 D1 時取得的 ID
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guestbook-db",
+      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+    }
+  ],
+
+  // 非機密變數（ADMIN_USERNAME 可自行調整）
+  "vars": {
+    "ADMIN_USERNAME": "admin"
+  }
+
+  // 機密请用 wrangler secret put 設定，不要寫在這裡：
+  //   npx wrangler secret put SECRET_KEY
+  //   npx wrangler secret put ADMIN_PASSWORD
+}

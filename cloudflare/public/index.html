@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>心聲角落 · 留言板</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="/" class="brand"><span class="brand-icon">✦</span> 心聲角落</a>
+      <nav class="nav">
+        <a href="/" class="nav-link active">留言板</a>
+        <a href="/admin" class="nav-link admin-link" id="adminLink" hidden>後台管理</a>
+        <span class="nav-divider"></span>
+        <div id="guestNav" class="auth-buttons">
+          <button class="btn btn-ghost" onclick="openAuth('login')">登入</button>
+          <button class="btn btn-primary" onclick="openAuth('register')">註冊</button>
+        </div>
+        <div id="userNav" class="user-nav" hidden>
+          <button class="user-chip" id="userChip" onclick="userMenu(event)">
+            <span class="avatar avatar-sm" id="userAvatar">U</span>
+            <span id="userName">用戶</span>
+          </button>
+          <button class="btn btn-ghost btn-sm" onclick="openPasswordModal()">修改密碼</button>
+          <button class="btn btn-ghost" onclick="logout()">登出</button>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container main-content">
+    <section class="hero">
+      <div class="hero-badge">✦ 屬於你的小角落</div>
+      <h1>留下你的<em>心聲</em></h1>
+      <p>說說想法、分享日常，讓每一句話都被看見。</p>
+    </section>
+
+    <section class="composer card" id="composer" hidden>
+      <div class="composer-head">
+        <span class="avatar" id="composerAvatar">U</span>
+        <div>
+          <h2>寫下留言</h2>
+          <p class="muted">分享此刻的想法吧</p>
+        </div>
+      </div>
+      <input type="text" id="msgTitle" class="input" placeholder="留言標題..." maxlength="100">
+      <textarea id="msgContent" class="input textarea" placeholder="在這裡寫下你的想法..." maxlength="2000" rows="4"></textarea>
+      <label class="anon-toggle">
+        <input type="checkbox" id="msgAnonymous">
+        <span class="anon-toggle-text">
+          <strong>匿名發布</strong>
+          <small>其他用戶只會看到「匿名用戶」，管理員仍可查到發布帳號</small>
+        </span>
+      </label>
+      <div class="composer-foot">
+        <span class="char-count" id="charCount">0 / 2000</span>
+        <button class="btn btn-primary" onclick="postMessage()" id="postBtn">發布留言</button>
+      </div>
+    </section>
+
+    <section class="messages-section">
+      <div class="section-head">
+        <h2>全部留言 <span class="count-pill" id="msgCount">0</span></h2>
+        <div class="filter-bar">
+          <input type="search" id="searchInput" class="input search-input" placeholder="搜尋留言..." oninput="renderMessages()">
+        </div>
+      </div>
+      <div id="messageList" class="message-list"></div>
+      <div id="emptyState" class="empty-state" hidden>
+        <div class="empty-icon">✎</div>
+        <h3>還沒有留言</h3>
+        <p>成為第一個留下心聲的人吧！</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">心聲角落 · 用 Flask + SQLite 打造 &nbsp;|&nbsp; <a href="/admin">管理後台</a></div>
+  </footer>
+
+  <!-- 登入 / 註冊彈窗 -->
+  <div class="modal-overlay" id="authModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closeAuth()" aria-label="關閉">×</button>
+      <div class="modal-brand"><span class="brand-icon">✦</span> 心聲角落</div>
+      <div class="auth-tabs">
+        <button class="auth-tab active" id="tabLogin" onclick="switchAuth('login')">登入</button>
+        <button class="auth-tab" id="tabRegister" onclick="switchAuth('register')">註冊</button>
+      </div>
+
+      <form id="loginForm" class="auth-form" onsubmit="submitLogin(event)">
+        <label class="field">
+          <span>用戶名</span>
+          <input class="input" name="username" autocomplete="username" placeholder="輸入用戶名" required>
+        </label>
+        <label class="field">
+          <span>密碼</span>
+          <input class="input" type="password" name="password" autocomplete="current-password" placeholder="輸入密碼" required>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">登入</button>
+        <p class="auth-hint">管理員帳號請向網站管理員取得</p>
+      </form>
+
+      <form id="registerForm" class="auth-form" hidden onsubmit="submitRegister(event)">
+        <label class="field">
+          <span>用戶名</span>
+          <input class="input" name="username" autocomplete="username" placeholder="2–30 個字" required>
+        </label>
+        <label class="field">
+          <span>電子郵件</span>
+          <input class="input" type="email" name="email" autocomplete="email" placeholder="you@example.com" required>
+        </label>
+        <label class="field">
+          <span>密碼</span>
+          <input class="input" type="password" name="password" autocomplete="new-password" placeholder="至少 6 個字" required>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">註冊並登入</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- 修改密碼彈窗 -->
+  <div class="modal-overlay" id="passwordModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closePasswordModal()" aria-label="關閉">×</button>
+      <h2 class="modal-title">修改密碼</h2>
+      <form id="passwordForm" onsubmit="submitChangePassword(event)">
+        <label class="field">
+          <span>目前密碼</span>
+          <input class="input" type="password" name="oldPassword" autocomplete="current-password" placeholder="輸入目前密碼" required>
+        </label>
+        <label class="field">
+          <span>新密碼</span>
+          <input class="input" type="password" name="newPassword" autocomplete="new-password" placeholder="至少 6 個字" minlength="6" maxlength="128" required>
+        </label>
+        <label class="field">
+          <span>確認新密碼</span>
+          <input class="input" type="password" name="confirmPassword" autocomplete="new-password" placeholder="再次輸入新密碼" minlength="6" maxlength="128" required>
+        </label>
+        <button class="btn btn-primary btn-block" type="submit">更新密碼</button>
+      </form>
+      <p class="auth-hint">更新後請使用新密碼登入</p>
+    </div>
+  </div>
+
+  <!-- 編輯留言彈窗 -->
+  <div class="modal-overlay" id="editModal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <button class="modal-close" onclick="closeEdit()" aria-label="關閉">×</button>
+      <h2 class="modal-title">編輯留言</h2>
+      <input type="hidden" id="editId">
+      <label class="field">
+        <span>標題</span>
+        <input class="input" id="editTitle" maxlength="100">
+      </label>
+      <label class="field">
+        <span>內容</span>
+        <textarea class="input textarea" id="editContent" maxlength="2000" rows="5"></textarea>
+      </label>
+      <button class="btn btn-primary btn-block" onclick="submitEdit()">儲存變更</button>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

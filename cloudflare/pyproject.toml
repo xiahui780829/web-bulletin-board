@@ -1,0 +1,14 @@
+[project]
+name = "heartvoice-guestbook-worker"
+version = "1.0.0"
+description = "心聲角落留言板 running on Cloudflare Python Workers"
+requires-python = ">=3.13"
+dependencies = [
+    "flask",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]
