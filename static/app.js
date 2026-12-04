@@ -2,6 +2,8 @@
 
 let currentUser = null;
 let messages = [];
+const openComments = new Set();   // 記錄哪些留言的評論區已展開
+let editingCommentId = null;      // 正在行內編輯的評論 id
 
 /* ---------- 工具函式 ---------- */
 async function api(url, options = {}) {
@@ -11,7 +13,7 @@ async function api(url, options = {}) {
   });
   let data = {};
   try { data = await res.json(); } catch (e) { /* 忽略空回應 */ }
-  if (!res.ok) throw new Error(data.error || "請求失敗，請稍後再試");
+  if (!res.ok) throw new Error(serverText(data.error) || t("msg.requestFail"));
   return data;
 }
 
@@ -25,11 +27,12 @@ function formatTime(iso) {
   const d = new Date(iso);
   if (isNaN(d)) return iso;
   const diff = (Date.now() - d.getTime()) / 1000;
-  if (diff < 60) return "剛剛";
-  if (diff < 3600) return `${Math.floor(diff / 60)} 分鐘前`;
-  if (diff < 86400) return `${Math.floor(diff / 3600)} 小時前`;
-  if (diff < 604800) return `${Math.floor(diff / 86400)} 天前`;
-  return d.toLocaleDateString("zh-TW", { year: "numeric", month: "short", day: "numeric" });
+  if (diff < 60) return t("time.justNow");
+  if (diff < 3600) return t("time.minutes", { n: Math.floor(diff / 60) });
+  if (diff < 86400) return t("time.hours", { n: Math.floor(diff / 3600) });
+  if (diff < 604800) return t("time.days", { n: Math.floor(diff / 86400) });
+  const localeMap = { "zh-TW": "zh-TW", "zh-CN": "zh-CN", "en": "en-US" };
+  return d.toLocaleDateString(localeMap[getLang()] || "zh-TW", { year: "numeric", month: "short", day: "numeric" });
 }
 
 let toastTimer;
@@ -111,7 +114,7 @@ async function submitLogin(e) {
     form.reset();
     closeAuth();
     updateAuthUI();
-    showToast("登入成功，歡迎回來！", "success");
+    showToast(t("msg.loginSuccess"), "success");
     await loadMessages();
   } catch (err) {
     showToast(err.message, "error");
@@ -136,7 +139,7 @@ async function submitRegister(e) {
     });
     form.reset();
     switchAuth("login");
-    showToast("註冊成功！請使用帳號登入", "success");
+    showToast(t("msg.registerSuccess"), "success");
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -150,7 +153,7 @@ async function logout() {
   } catch (e) { /* 忽略 */ }
   currentUser = null;
   updateAuthUI();
-  showToast("已登出");
+  showToast(t("msg.logout"));
   await loadMessages();
 }
 
@@ -178,7 +181,7 @@ async function submitChangePassword(e) {
     });
     form.reset();
     closePasswordModal();
-    showToast("密碼已更新，請使用新密碼登入", "success");
+    showToast(t("msg.pwdUpdated"), "success");
   } catch (err) {
     showToast(err.message, "error");
   } finally {
@@ -194,6 +197,91 @@ async function loadMessages() {
   } catch (err) {
     showToast(err.message, "error");
   }
+}
+
+/* ---------- 評論區渲染 ---------- */
+function commentSectionHTML(m) {
+  const isAdmin = currentUser && currentUser.role === "admin";
+  const canComment = !!currentUser;
+  const comments = m.comments || [];
+  const isOpen = openComments.has(m.id);
+
+  const listHTML = comments.map((c) => {
+    const cIsMine = currentUser && c.is_mine;
+    const cEdited = c.updated_at !== c.created_at ? `<span class="edited">${t("label.edited")}</span>` : "";
+    let cRoleTag = "";
+    if (c.is_anonymous) {
+      cRoleTag = `<span class="role-tag anon">${t("label.anonymous")}</span>` + (cIsMine ? `<span class="role-tag me">${t("label.me")}</span>` : "");
+    } else if (c.username === "admin") {
+      cRoleTag = `<span class="role-tag admin">${t("label.admin")}</span>`;
+    } else if (cIsMine) {
+      cRoleTag = `<span class="role-tag me">${t("label.me")}</span>`;
+    }
+    const cRealName = (c.is_anonymous && c.real_username)
+      ? `<span class="real-name">${t("label.adminOnly")}${escapeHTML(c.real_username)}</span>` : "";
+    const cAvatarClass = c.is_anonymous ? "avatar avatar-anon avatar-xs" : "avatar avatar-xs";
+    const cAvatarText = c.is_anonymous ? "?" : (c.username[0] || "U");
+    const cActions = (cIsMine || isAdmin)
+      ? `<div class="comment-actions">
+           <button class="btn btn-ghost btn-sm" onclick="startEditComment(${m.id}, ${c.id})">${t("comment.edit")}</button>
+           <button class="btn btn-danger btn-sm" onclick="deleteComment(${m.id}, ${c.id})">${t("comment.delete")}</button>
+         </div>` : "";
+    const editing = editingCommentId === c.id;
+    const bodyHTML = editing
+      ? `<div class="comment-edit-box">
+           <textarea class="input textarea" id="editCommentText" rows="2" maxlength="1000">${escapeHTML(c.content)}</textarea>
+           <div class="comment-edit-actions">
+             <button class="btn btn-primary btn-sm" onclick="submitEditComment(${m.id}, ${c.id})">${t("comment.save")}</button>
+             <button class="btn btn-ghost btn-sm" onclick="cancelEditComment()">${t("comment.cancel")}</button>
+           </div>
+         </div>`
+      : `<p class="comment-content">${escapeHTML(c.content)}</p>`;
+
+    return `
+      <div class="comment-item">
+        <span class="${cAvatarClass}">${escapeHTML(cAvatarText)}</span>
+        <div class="comment-body">
+          <div class="comment-meta">
+            <span class="comment-author">${escapeHTML(c.username)}${cRoleTag}${cRealName}</span>
+            <span class="comment-time">${formatTime(c.created_at)}${cEdited}</span>
+          </div>
+          ${bodyHTML}
+        </div>
+        ${cActions}
+      </div>`;
+  }).join("");
+
+  const emptyTip = comments.length === 0
+    ? `<div class="comment-empty">${t("comment.empty")}</div>` : "";
+
+  const composerHTML = canComment ? `
+    <div class="comment-composer">
+      <textarea class="input textarea comment-input" id="commentInput_${m.id}" placeholder="${t("comment.placeholder")}" maxlength="1000" rows="2"></textarea>
+      <label class="anon-toggle anon-toggle-sm">
+        <input type="checkbox" id="commentAnon_${m.id}">
+        <span class="anon-toggle-text">
+          <strong>${t("comment.anonymous")}</strong>
+          <small>${t("comment.anonymousHint")}</small>
+        </span>
+      </label>
+      <div class="composer-foot">
+        <span class="char-count">${t("label.maxChars")}</span>
+        <button class="btn btn-primary btn-sm" onclick="postComment(${m.id})">${t("comment.submit")}</button>
+      </div>
+    </div>` : "";
+
+  return `
+    <div class="comment-section">
+      <button class="comment-toggle" onclick="toggleComments(${m.id})">
+        <span>${t("comment.toggle", { n: comments.length })}</span>
+        <span class="comment-toggle-icon">${isOpen ? "▾" : "▸"}</span>
+      </button>
+      ${isOpen ? `
+        <div class="comment-panel">
+          ${listHTML || emptyTip}
+          ${composerHTML}
+        </div>` : ""}
+    </div>`;
 }
 
 function renderMessages() {
@@ -218,27 +306,27 @@ function renderMessages() {
   list.innerHTML = filtered.map((m) => {
     const isMine = currentUser && m.is_mine;
     const isAdmin = currentUser && currentUser.role === "admin";
-    const edited = m.updated_at !== m.created_at ? '<span class="edited">· 已編輯</span>' : "";
+    const edited = m.updated_at !== m.created_at ? `<span class="edited">${t("label.edited")}</span>` : "";
 
     let roleTag = "";
     if (m.is_anonymous) {
-      roleTag = '<span class="role-tag anon">匿名</span>'
-        + (isMine ? '<span class="role-tag me">我</span>' : "");
+      roleTag = `<span class="role-tag anon">${t("label.anonymous")}</span>`
+        + (isMine ? `<span class="role-tag me">${t("label.me")}</span>` : "");
     } else if (m.username === "admin") {
-      roleTag = '<span class="role-tag admin">管理員</span>';
+      roleTag = `<span class="role-tag admin">${t("label.admin")}</span>`;
     } else if (isMine) {
-      roleTag = '<span class="role-tag me">我</span>';
+      roleTag = `<span class="role-tag me">${t("label.me")}</span>`;
     }
 
     const realName = (m.is_anonymous && m.real_username)
-      ? `<span class="real-name">僅管理員可見：${escapeHTML(m.real_username)}</span>` : "";
+      ? `<span class="real-name">${t("label.adminOnly")}${escapeHTML(m.real_username)}</span>` : "";
     const avatarClass = m.is_anonymous ? "avatar avatar-anon" : "avatar";
     const avatarText = m.is_anonymous ? "?" : (m.username[0] || "U");
 
     const actions = (isMine || isAdmin) ? `
       <div class="message-actions">
-        <button class="btn btn-ghost btn-sm" onclick="openEdit(${m.id})">編輯</button>
-        <button class="btn btn-danger btn-sm" onclick="deleteMsg(${m.id})">刪除</button>
+        <button class="btn btn-ghost btn-sm" onclick="openEdit(${m.id})">${t("comment.edit")}</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteMsg(${m.id})">${t("comment.delete")}</button>
       </div>` : "";
 
     return `
@@ -253,6 +341,7 @@ function renderMessages() {
         </div>
         <h3 class="message-title">${escapeHTML(m.title)}</h3>
         <p class="message-content">${escapeHTML(m.content)}</p>
+        ${commentSectionHTML(m)}
       </article>`;
   }).join("");
 }
@@ -264,7 +353,7 @@ async function postMessage() {
   const anonEl = document.getElementById("msgAnonymous");
   const title = titleEl.value.trim();
   const content = contentEl.value.trim();
-  if (!title || !content) { showToast("請填寫標題與內容", "error"); return; }
+  if (!title || !content) { showToast(t("msg.fillTitleContent"), "error"); return; }
 
   const btn = document.getElementById("postBtn");
   btn.disabled = true;
@@ -277,7 +366,7 @@ async function postMessage() {
     contentEl.value = "";
     anonEl.checked = false;
     document.getElementById("charCount").textContent = "0 / 2000";
-    showToast("留言發布成功！", "success");
+    showToast(t("msg.postSuccess"), "success");
     await loadMessages();
   } catch (err) {
     showToast(err.message, "error");
@@ -300,14 +389,14 @@ async function submitEdit() {
   const id = document.getElementById("editId").value;
   const title = document.getElementById("editTitle").value.trim();
   const content = document.getElementById("editContent").value.trim();
-  if (!title || !content) { showToast("標題與內容不能為空", "error"); return; }
+  if (!title || !content) { showToast(t("msg.titleContentEmpty"), "error"); return; }
   try {
     await api(`/api/messages/${id}`, {
       method: "PUT",
       body: JSON.stringify({ title, content }),
     });
     closeEdit();
-    showToast("更新成功", "success");
+    showToast(t("msg.updateSuccess"), "success");
     await loadMessages();
   } catch (err) {
     showToast(err.message, "error");
@@ -315,10 +404,79 @@ async function submitEdit() {
 }
 
 async function deleteMsg(id) {
-  if (!confirm("確定要刪除這則留言嗎？此操作無法復原。")) return;
+  if (!confirm(t("msg.confirmDelete"))) return;
   try {
     await api(`/api/messages/${id}`, { method: "DELETE" });
-    showToast("留言已刪除", "success");
+    showToast(t("msg.deleted"), "success");
+    openComments.delete(id);
+    await loadMessages();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+/* ---------- 評論操作 ---------- */
+function toggleComments(id) {
+  if (openComments.has(id)) openComments.delete(id);
+  else openComments.add(id);
+  renderMessages();
+}
+
+async function postComment(messageId) {
+  if (!currentUser) { openAuth("login"); return; }
+  const input = document.getElementById(`commentInput_${messageId}`);
+  const anon = document.getElementById(`commentAnon_${messageId}`);
+  const content = input.value.trim();
+  if (!content) { showToast(t("comment.emptyError"), "error"); return; }
+  try {
+    await api(`/api/messages/${messageId}/comments`, {
+      method: "POST",
+      body: JSON.stringify({ content, is_anonymous: anon.checked }),
+    });
+    input.value = "";
+    anon.checked = false;
+    showToast(t("comment.success"), "success");
+    await loadMessages();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+function startEditComment(messageId, id) {
+  editingCommentId = id;
+  openComments.add(messageId);
+  renderMessages();
+  const el = document.getElementById("editCommentText");
+  if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+}
+
+function cancelEditComment() {
+  editingCommentId = null;
+  renderMessages();
+}
+
+async function submitEditComment(messageId, id) {
+  const el = document.getElementById("editCommentText");
+  const content = el.value.trim();
+  if (!content) { showToast(t("comment.contentEmpty"), "error"); return; }
+  try {
+    await api(`/api/comments/${id}`, {
+      method: "PUT",
+      body: JSON.stringify({ content }),
+    });
+    editingCommentId = null;
+    showToast(t("comment.updated"), "success");
+    await loadMessages();
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function deleteComment(messageId, id) {
+  if (!confirm(t("comment.confirmDelete"))) return;
+  try {
+    await api(`/api/comments/${id}`, { method: "DELETE" });
+    showToast(t("comment.deleted"), "success");
     await loadMessages();
   } catch (err) {
     showToast(err.message, "error");
@@ -338,6 +496,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { closeAuth(); closeEdit(); closePasswordModal(); }
   });
+  document.addEventListener("languagechanged", () => { renderMessages(); });
+  initI18n();
   loadMe();
   loadMessages();
 });

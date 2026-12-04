@@ -76,6 +76,20 @@ def init_db():
             FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
         )"""
     )
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS comments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            content TEXT NOT NULL,
+            is_anonymous INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (message_id) REFERENCES messages(id) ON DELETE CASCADE,
+            FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+        )"""
+    )
+    db.execute("CREATE INDEX IF NOT EXISTS idx_comments_message ON comments(message_id)")
     cols = {row[1] for row in db.execute("PRAGMA table_info(messages)").fetchall()}
     if "is_anonymous" not in cols:
         db.execute("ALTER TABLE messages ADD COLUMN is_anonymous INTEGER NOT NULL DEFAULT 0")
@@ -97,6 +111,30 @@ def init_db():
 
 def row_to_dict(row):
     return dict(row) if row is not None else None
+
+
+def comments_for_message(db, message_id, uid, is_admin):
+    """取得留言的評論，並套用與留言相同的匿名可見性規則。"""
+    rows = db.execute(
+        """SELECT c.id, c.message_id, c.content, c.created_at, c.updated_at,
+                  c.is_anonymous, u.id AS user_id, u.username
+           FROM comments c JOIN users u ON c.user_id = u.id
+           WHERE c.message_id = ?
+           ORDER BY c.created_at ASC""",
+        (message_id,),
+    ).fetchall()
+    result = []
+    for r in rows:
+        item = row_to_dict(r)
+        item["is_mine"] = r["user_id"] == uid
+        if item["is_anonymous"]:
+            item["username"] = "匿名用戶"
+            item["user_id"] = None
+            if is_admin:
+                item["real_username"] = r["username"]
+                item["real_user_id"] = r["user_id"]
+        result.append(item)
+    return result
 
 
 # ------------------------------ 權限裝飾器 ------------------------------
@@ -269,6 +307,8 @@ def list_messages():
             if is_admin:
                 item["real_username"] = r["username"]
                 item["real_user_id"] = r["user_id"]
+        item["comments"] = comments_for_message(db, r["id"], uid, is_admin)
+        item["comment_count"] = len(item["comments"])
         result.append(item)
     return jsonify(result)
 
@@ -338,6 +378,73 @@ def delete_message(message_id):
     return jsonify({"message": "已刪除"})
 
 
+# ------------------------------ 評論 API ------------------------------
+
+@app.route("/api/messages/<int:message_id>/comments", methods=["POST"])
+@login_required
+def create_comment(message_id):
+    data = request.get_json(silent=True) or {}
+    content = str(data.get("content", "")).strip()
+    if not content:
+        return jsonify({"error": "評論內容不能為空"}), 400
+    if len(content) > 1000:
+        return jsonify({"error": "評論內容過長（上限 1000 字）"}), 400
+
+    db = get_db()
+    if not db.execute("SELECT 1 FROM messages WHERE id = ?", (message_id,)).fetchone():
+        return jsonify({"error": "留言不存在"}), 404
+
+    anonymous = 1 if data.get("is_anonymous") else 0
+    now = datetime.now().isoformat()
+    cur = db.execute(
+        """INSERT INTO comments (message_id, user_id, content, is_anonymous, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (message_id, session["user_id"], content, anonymous, now, now),
+    )
+    db.commit()
+    return jsonify({"message": "評論成功", "id": cur.lastrowid}), 201
+
+
+@app.route("/api/comments/<int:comment_id>", methods=["PUT"])
+@login_required
+def update_comment(comment_id):
+    data = request.get_json(silent=True) or {}
+    content = str(data.get("content", "")).strip()
+    if not content:
+        return jsonify({"error": "評論內容不能為空"}), 400
+    if len(content) > 1000:
+        return jsonify({"error": "評論內容過長（上限 1000 字）"}), 400
+
+    db = get_db()
+    row = db.execute("SELECT user_id FROM comments WHERE id = ?", (comment_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "評論不存在"}), 404
+    if row["user_id"] != session["user_id"] and session.get("role") != "admin":
+        return jsonify({"error": "只能編輯自己的評論"}), 403
+
+    db.execute(
+        "UPDATE comments SET content = ?, updated_at = ? WHERE id = ?",
+        (content, datetime.now().isoformat(), comment_id),
+    )
+    db.commit()
+    return jsonify({"message": "評論已更新"})
+
+
+@app.route("/api/comments/<int:comment_id>", methods=["DELETE"])
+@login_required
+def delete_comment(comment_id):
+    db = get_db()
+    row = db.execute("SELECT user_id FROM comments WHERE id = ?", (comment_id,)).fetchone()
+    if not row:
+        return jsonify({"error": "評論不存在"}), 404
+    if row["user_id"] != session["user_id"] and session.get("role") != "admin":
+        return jsonify({"error": "只能刪除自己的評論"}), 403
+
+    db.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+    db.commit()
+    return jsonify({"message": "評論已刪除"})
+
+
 # ------------------------------ 管理員 API ------------------------------
 
 @app.route("/api/admin/stats")
@@ -346,6 +453,7 @@ def admin_stats():
     db = get_db()
     total_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"]
     total_messages = db.execute("SELECT COUNT(*) AS n FROM messages").fetchone()["n"]
+    total_comments = db.execute("SELECT COUNT(*) AS n FROM comments").fetchone()["n"]
     today = datetime.now().date().isoformat()
     today_messages = db.execute(
         "SELECT COUNT(*) AS n FROM messages WHERE substr(created_at, 1, 10) = ?", (today,)
@@ -359,6 +467,7 @@ def admin_stats():
         {
             "total_users": total_users,
             "total_messages": total_messages,
+            "total_comments": total_comments,
             "today_messages": today_messages,
             "latest_message": row_to_dict(latest),
         }
@@ -387,6 +496,33 @@ def admin_delete_message(message_id):
     db.execute("DELETE FROM messages WHERE id = ?", (message_id,))
     db.commit()
     return jsonify({"message": "留言已刪除"})
+
+
+@app.route("/api/admin/comments")
+@admin_required
+def admin_comments():
+    db = get_db()
+    rows = db.execute(
+        """SELECT c.id, c.message_id, c.content, c.created_at, c.updated_at,
+                  c.is_anonymous, u.id AS user_id, u.username,
+                  m.title AS message_title
+           FROM comments c
+           JOIN users u ON c.user_id = u.id
+           JOIN messages m ON c.message_id = m.id
+           ORDER BY c.created_at DESC"""
+    ).fetchall()
+    return jsonify([row_to_dict(r) for r in rows])
+
+
+@app.route("/api/admin/comments/<int:comment_id>", methods=["DELETE"])
+@admin_required
+def admin_delete_comment(comment_id):
+    db = get_db()
+    if not db.execute("SELECT 1 FROM comments WHERE id = ?", (comment_id,)).fetchone():
+        return jsonify({"error": "評論不存在"}), 404
+    db.execute("DELETE FROM comments WHERE id = ?", (comment_id,))
+    db.commit()
+    return jsonify({"message": "評論已刪除"})
 
 
 @app.route("/api/admin/users")

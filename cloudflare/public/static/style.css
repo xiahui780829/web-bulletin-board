@@ -96,6 +96,54 @@ button { font-family: inherit; cursor: pointer; }
 }
 .user-chip:hover { background: var(--bg); }
 
+/* ============ 語言切換器 ============ */
+.lang-switcher { position: relative; }
+.lang-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid var(--border);
+  background: #fff;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 7px 10px;
+  border-radius: 8px;
+  transition: .2s;
+  white-space: nowrap;
+}
+.lang-btn:hover { border-color: var(--primary); color: var(--primary); }
+.lang-globe { font-size: 14px; color: var(--primary); }
+.lang-caret { font-size: 9px; margin-left: 2px; }
+.lang-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 80;
+  min-width: 130px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-md);
+  padding: 6px;
+  animation: popIn .18s ease;
+}
+.lang-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  padding: 9px 12px;
+  border-radius: 8px;
+  transition: .15s;
+}
+.lang-menu button:hover { background: var(--bg); }
+.lang-menu button.active { background: var(--primary-soft); color: var(--primary); }
+
 /* ============ 按鈕 ============ */
 .btn {
   display: inline-flex;
@@ -280,6 +328,43 @@ button { font-family: inherit; cursor: pointer; }
 .message-content { margin: 0; color: #4a5068; white-space: pre-wrap; word-break: break-word; font-size: 14px; }
 .edited { font-size: 11px; color: var(--muted); margin-left: 6px; }
 
+/* ============ 評論區 ============ */
+.comment-section { margin-top: 16px; border-top: 1px solid var(--border); padding-top: 12px; }
+.comment-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: .2s;
+}
+.comment-toggle:hover { color: var(--primary); background: var(--primary-soft); }
+.comment-toggle-icon { font-size: 11px; }
+.comment-panel { margin-top: 10px; padding: 14px 16px; background: #fafafe; border-radius: var(--radius-sm); }
+.comment-list { display: flex; flex-direction: column; gap: 14px; }
+.comment-item { display: flex; align-items: flex-start; gap: 10px; }
+.avatar-xs { width: 30px; height: 30px; flex-basis: 30px; font-size: 12px; }
+.comment-body { flex: 1; min-width: 0; }
+.comment-meta { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 3px; }
+.comment-author { font-size: 13px; font-weight: 700; }
+.comment-time { font-size: 11px; color: var(--muted); }
+.comment-content { margin: 0; font-size: 13px; color: #4a5068; white-space: pre-wrap; word-break: break-word; }
+.comment-actions { display: flex; gap: 4px; flex: 0 0 auto; }
+.comment-empty { text-align: center; color: var(--muted); font-size: 12px; padding: 6px 0 10px; }
+.comment-composer { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border); }
+.comment-input { min-height: 64px; font-size: 13px; }
+.anon-toggle-sm { margin-top: 10px; padding: 9px 12px; }
+.anon-toggle-sm .anon-toggle-text strong { font-size: 12px; }
+.anon-toggle-sm .anon-toggle-text small { font-size: 10px; }
+.comment-composer .composer-foot { margin-top: 10px; }
+.comment-edit-box .textarea { min-height: 60px; font-size: 13px; }
+.comment-edit-actions { display: flex; gap: 8px; margin-top: 8px; }
+
 .empty-state {
   text-align: center;
   padding: 70px 20px;
@@ -301,6 +386,16 @@ button { font-family: inherit; cursor: pointer; }
   font-size: 13px;
 }
 .site-footer a { color: var(--primary); font-weight: 600; }
+.open-source-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 20px;
+  background: var(--primary-soft);
+  transition: .2s;
+}
+.open-source-link:hover { background: #ded9ff; transform: translateY(-1px); }
 
 /* ============ 彈窗 ============ */
 .modal-overlay {
@@ -416,7 +511,8 @@ button { font-family: inherit; cursor: pointer; }
 .stat-card:nth-child(1) .stat-value { color: var(--primary); }
 .stat-card:nth-child(2) .stat-value { color: #0ea5e9; }
 .stat-card:nth-child(3) .stat-value { color: var(--success); }
-.stat-card:nth-child(4) .stat-value { color: var(--accent); font-size: 18px; padding-top: 10px; }
+.stat-card:nth-child(4) .stat-value { color: #0ea5e9; }
+.stat-card:nth-child(5) .stat-value { color: var(--accent); font-size: 18px; padding-top: 10px; }
 
 .tabs { display: flex; gap: 6px; border-bottom: 2px solid var(--border); margin-bottom: 20px; }
 .tab {
