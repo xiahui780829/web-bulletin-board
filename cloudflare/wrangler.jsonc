@@ -20,7 +20,7 @@
     {
       "binding": "DB",
       "database_name": "guestbook-db",
-      "database_id": "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+      "database_id": "283bfb10-d732-46f7-be5c-839c903bf232"
     }
   ],
 
