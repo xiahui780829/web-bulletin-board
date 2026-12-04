@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "heartvoice-guestbook",
+  "name": "web-bulletin-board",
   "main": "src/worker.py",
   // 設為你的部署日期（YYYY-MM-DD）
   "compatibility_date": "2026-12-04",
