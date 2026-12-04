@@ -1,5 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
+  // 必須與 Cloudflare 後台的 Worker 名稱完全一致
   "name": "web-bulletin-board",
   "main": "src/worker.py",
   // 設為你的部署日期（YYYY-MM-DD）

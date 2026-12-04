@@ -1,0 +1,9 @@
+{
+  "name": "web-bulletin-board-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Python Worker - npm build step is a no-op; Python dependencies are installed by the Cloudflare Python addon.",
+  "scripts": {
+    "build": "echo 'Python Worker: no npm build step required'"
+  }
+}

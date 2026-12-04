@@ -14,6 +14,23 @@
 
 ---
 
+## 用 GitHub 自動部署（Workers Builds）— 常見錯誤提醒
+
+如果你是從 **Workers & Pages → 選取既有 Worker → 設定 → Builds → 連接 GitHub 儲存庫** 的方式部署（就像截圖的 build log），後台設定要注意：
+
+| 設定項 | 應填值 | 說明 |
+| --- | --- | --- |
+| **Root directory（根目錄）** | `cloudflare` | 因為部署包在子目錄；填錯會找不到 `wrangler.jsonc` |
+| **Build command** | `npm run build` | 保留預設即可。本目錄已附 `package.json`，build 是 no-op，不會再出現 `ENOENT: package.json` 錯誤 |
+| **Deploy command** | `npx wrangler deploy` | 預設值即可，python addon 會自動處理 Python 依賴 |
+| **Worker 名稱** | `web-bulletin-board` | 必須與後台完全一致（見下） |
+
+> ⚠️ **名稱一致性**：後台的 Worker 名稱與 `wrangler.jsonc` 的 `name` 欄位必須完全相同，否則 build 會失敗。本部署包已設為 `web-bulletin-board`。若你的 Worker 叫別的名字，請修改 `wrangler.jsonc` 的 `name` 來配合。
+
+> 為什麼需要 `package.json`？Workers Builds 的 build 階段跑的是 `npm run build`（Node 工具鏈），即使 Python Worker 本質上不需要 npm 建置。沒有 `package.json` 就會報 `ENOENT`；有它但 build script 是 no-op 即可順利通過，Python 依賴仍由 python addon（`uv`）自動安裝。
+
+---
+
 ## 你需要添加的綁定（重點）
 
 部署前請確認以下 **4 個綁定 / 設定**，其中前 3 個是必須的：
@@ -79,7 +96,7 @@ uv run pywrangler deploy
 首次執行會自動安裝 Python 依賴。部署完成後會顯示網址，例如：
 
 ```
-https://heartvoice-guestbook.YOUR_SUBDOMAIN.workers.dev
+https://web-bulletin-board.YOUR_SUBDOMAIN.workers.dev
 ```
 
 ---
