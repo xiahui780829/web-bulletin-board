@@ -2,8 +2,12 @@
   "name": "web-bulletin-board-worker",
   "version": "1.0.0",
   "private": true,
-  "description": "Python Worker - npm build step is a no-op; Python dependencies are installed by the Cloudflare Python addon.",
+  "description": "Python Worker - deploy with pywrangler so Python dependencies (flask) are bundled into the Worker.",
   "scripts": {
-    "build": "echo 'Python Worker: no npm build step required'"
+    "build": "echo 'Python Worker: npm build is a no-op; Python dependencies are vendored by pywrangler deploy'",
+    "deploy": "uv run pywrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.114.0"
   }
 }

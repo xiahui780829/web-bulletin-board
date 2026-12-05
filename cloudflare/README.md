@@ -22,12 +22,28 @@
 | --- | --- | --- |
 | **Root directory（根目錄）** | `cloudflare` | 因為部署包在子目錄；填錯會找不到 `wrangler.jsonc` |
 | **Build command** | `npm run build` | 保留預設即可。本目錄已附 `package.json`，build 是 no-op，不會再出現 `ENOENT: package.json` 錯誤 |
-| **Deploy command** | `npx wrangler deploy` | 預設值即可，python addon 會自動處理 Python 依賴 |
+| **Deploy command** | `npm run deploy` | ⚠️ **關鍵，必須改**：`package.json` 的 `deploy` script 是 `uv run pywrangler deploy`。**千萬不要用預設的 `npx wrangler deploy`**——它不會打包 Python 依賴，部署時會報 `ModuleNotFoundError: No module named 'flask'`（正是本次錯誤） |
 | **Worker 名稱** | `web-bulletin-board` | 必須與後台完全一致（見下） |
 
 > ⚠️ **名稱一致性**：後台的 Worker 名稱與 `wrangler.jsonc` 的 `name` 欄位必須完全相同，否則 build 會失敗。本部署包已設為 `web-bulletin-board`。若你的 Worker 叫別的名字，請修改 `wrangler.jsonc` 的 `name` 來配合。
 
-> 為什麼需要 `package.json`？Workers Builds 的 build 階段跑的是 `npm run build`（Node 工具鏈），即使 Python Worker 本質上不需要 npm 建置。沒有 `package.json` 就會報 `ENOENT`；有它但 build script 是 no-op 即可順利通過，Python 依賴仍由 python addon（`uv`）自動安裝。
+> 為什麼需要 `package.json`？Workers Builds 的 build 階段跑的是 `npm run build`（Node 工具鏈），即使 Python Worker 本質上不需要 npm 建置。沒有 `package.json` 就會報 `ENOENT`；有它但 build script 是 no-op 即可順利通過。
+>
+> 關鍵 difference：Python 依賴**不是**由 build 階段自動安裝，而是由 **deploy 階段的 `pywrangler deploy`** 打包進 Worker。所以 Deploy command 一定要用 `npm run deploy`（內部呼叫 `uv run pywrangler deploy`）。
+
+### 报错 `ModuleNotFoundError: No module named 'flask'` 怎麼辦
+
+這表示 Deploy command 用了預設的 `npx wrangler deploy`，它只會上傳 `worker.py`，**不會**把 `pyproject.toml` 宣告的 Python 依賴（flask 等）打包進 bundle。Pyodide 載入 `worker.py` 时 `from flask import ...` 就失敗。
+
+修復步驟：到 **Workers & Pages → 你的 Worker → 設定 → Build → Deploy command**，把值改成：
+
+```
+npm run deploy
+```
+
+（`package.json` 已定義 `deploy = uv run pywrangler deploy`，它會先自動 vendor 依賴再部署。）
+
+> 若你更傾向直接寫完整指令，Deploy command 也可以填 `uv run pywrangler deploy`，效果相同。
 
 ---
 
