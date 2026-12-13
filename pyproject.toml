@@ -1,0 +1,14 @@
+[project]
+name = "web-bulletin-board-worker"
+version = "1.0.0"
+description = "心聲角落留言板 running on Cloudflare Python Workers"
+requires-python = ">=3.12"
+dependencies = [
+    "flask",
+]
+
+[dependency-groups]
+dev = [
+    "workers-py",
+    "workers-runtime-sdk",
+]

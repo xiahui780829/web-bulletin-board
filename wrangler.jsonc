@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // 必須與 Cloudflare 後台的 Worker 名稱完全一致
+  "name": "web-bulletin-board",
+  "main": "src/worker.py",
+  // 設為你的部署日期（YYYY-MM-DD）
+  "compatibility_date": "2026-12-04",
+  // Python Workers 必須啟用
+  "compatibility_flags": ["python_workers"],
+
+  // 靜態檔案：index.html / admin.html / static/*
+  // run_worker_first 讓 API 路由優先，其餘路徑才由靜態資源處理
+  "assets": {
+    "directory": "./public/",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+
+  // D1 資料庫：把 database_id 換成你建立 D1 時取得的 ID
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guestbook-db",
+      "database_id": "283bfb10-d732-46f7-be5c-839c903bf232"
+    }
+  ],
+
+  // 非機密變數（ADMIN_USERNAME 可自行調整）
+  "vars": {
+    "ADMIN_USERNAME": "admin"
+  }
+
+  // 機密请用 wrangler secret put 設定，不要寫在這裡：
+  //   npx wrangler secret put SECRET_KEY
+  //   npx wrangler secret put ADMIN_PASSWORD
+}
