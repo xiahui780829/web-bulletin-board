@@ -65,7 +65,9 @@ python3.11 app.py
 
 ## 部署到 Cloudflare Workers
 
-> **想直接部署？** 本專案已附上改造完成的部署包：見 [`cloudflare/`](cloudflare/README.md)。該目錄包含所需的 `wrangler.jsonc`、`pyproject.toml`、`worker.py`、D1 `schema.sql` 與靜態資源，只要建立 D1、填入 `database_id`、設好 4 個綁定 / Secret 即可部署。以下為原理說明。
+> **想直接部署？** 請切換到本倉庫的 **`cloudflare` 分支**——該分支的根目錄就是改造完成的部署包（`wrangler.jsonc`、`pyproject.toml`、`src/worker.py`、`public/` 靜態資源、D1 `schema.sql`），可直接被 Workers Builds 連接部署，不必再設定子目錄。只要建立 D1、填入 `database_id`、設好 4 個綁定 / Secret 即可。以下為原理說明。
+>
+> 舊的 `cloudflare/` 子目錄仍保留在本分支供對照，但**建議以 `cloudflare` 分支為部署來源**。
 
 Cloudflare 的 **Python Workers** 已正式支援 Flask（透過 WSGI 配接器），可以把這個留言板跑在全球邊緣節點。但 Workers 的執行環境與本機不同，**不能把上面的 `app.py` 原封不動部署**，需要兩個關鍵改造：
 
