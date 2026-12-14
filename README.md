@@ -38,7 +38,9 @@
 
 這表示 Deploy command 用了預設的 `npx wrangler deploy`，它只會上傳 `worker.py`，**不會**把 `pyproject.toml` 宣告的 Python 依賴（flask 等）打包進 bundle。Pyodide 載入 `worker.py` 时 `from flask import ...` 就失敗。
 
-修復步驟：到 **Workers & Pages → 你的 Worker → 設定 → Build → Deploy command**，把值改成：
+**本分支已內建保險**：`python_modules/` 目錄已預先 vendor 好 flask、werkzeug、jinja2 等依賴並提交進版本控制。即使 Deploy command 忘了改，wrangler 也會把這個目錄一起打包，flask 依然可用。若你更新了 `pyproject.toml` 的依賴，請执行 `uv run pywrangler sync` 重新產生 `python_modules/` 並提交。
+
+不過**仍強烈建議**把後台的 Deploy command 改成正確值（讓依賴能隨程式碼自動更新）：到 **Workers & Pages → 你的 Worker → 設定 → Build → Deploy command**，改成：
 
 ```
 npm run deploy
@@ -150,6 +152,7 @@ uv run pywrangler dev
 ├── wrangler.jsonc        # Worker 設定（D1、Assets、vars）
 ├── pyproject.toml        # Python 依賴
 ├── package.json          # npm build (no-op) + deploy = uv run pywrangler deploy
+├── python_modules/       # 預先 vendor 的 Python 依賴（flask 等），提交的保險
 ├── schema.sql            # D1 資料表結構（選用）
 ├── README.md             # 本說明
 ├── src/

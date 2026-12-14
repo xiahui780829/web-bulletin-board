@@ -1,0 +1,15 @@
+# 本機資料庫 / 機密
+guestbook.db
+.env
+.env.*
+
+# Python 虛擬環境與快取（python_modules/ 要提交，不忽略）
+.venv/
+.venv-workers/
+__pycache__/
+*.pyc
+.pylock.toml
+
+# Node
+node_modules/
+.wrangler/
